@@ -1,8 +1,11 @@
 # FlowFlox Tools for Dify
 
 FlowFlox Tools is the app-scoped MCP tool plugin. It is separate from the
-FlowFlox model provider: it does not select a model and it never exposes
-FlowFlox database, storage, cloud, or tenant credentials.
+[FlowFlox model provider](https://github.com/FlowFlox/flowflox-dify-plugin):
+it does not select a model, does not create a second GPU route, and never
+exposes FlowFlox database, storage, cloud, or tenant credentials. Dify keeps
+model providers and tools as separate extension types; use this plugin only
+for the Dify app's approved actions.
 
 ## App connection and revocation
 

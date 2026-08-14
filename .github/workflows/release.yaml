@@ -1,0 +1,57 @@
+name: Publish signed FlowFlox Tools package
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the pinned Dify CLI
+        run: |
+          set -euo pipefail
+          mkdir -p .bin
+          curl --fail --location --silent --show-error \
+            --output .bin/dify \
+            https://github.com/langgenius/dify-plugin-daemon/releases/download/0.6.4/dify-plugin-linux-amd64
+          echo "5c63341c6d466d7126e41a4f39a7e73a54ff7aab0f28463a726590ae5b8d6f1c  .bin/dify" | sha256sum --check
+          chmod +x .bin/dify
+
+      - name: Package and verify the signed plugin
+        env:
+          FLOWFLOX_DIFY_TOOLS_SIGNING_PRIVATE_KEY: ${{ secrets.FLOWFLOX_DIFY_TOOLS_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          version="${GITHUB_REF_NAME#v}"
+          manifest_version="$(ruby -ryaml -e 'puts YAML.load_file(ARGV.fetch(0)).fetch("version")' manifest.yaml)"
+          test "$version" = "$manifest_version"
+          test -n "$FLOWFLOX_DIFY_TOOLS_SIGNING_PRIVATE_KEY"
+          signing_key="$RUNNER_TEMP/flowflox-dify-tools.private.pem"
+          printf '%s' "$FLOWFLOX_DIFY_TOOLS_SIGNING_PRIVATE_KEY" > "$signing_key"
+          release_work_dir="$(mktemp -d)"
+          trap 'rm -rf "$release_work_dir" "$signing_key"' EXIT
+          mkdir "$release_work_dir/plugin"
+          rsync -a --exclude='.git' --exclude='.github' --exclude='.bin' --exclude='dist' --exclude='*.difypkg' --exclude='__pycache__' ./ "$release_work_dir/plugin/"
+          ./.bin/dify plugin package "$release_work_dir/plugin" -o "$release_work_dir/flowflox-tools-$version.difypkg"
+          ./.bin/dify signature sign "$release_work_dir/flowflox-tools-$version.difypkg" -p "$signing_key" -c partner
+          ./.bin/dify signature verify "$release_work_dir/flowflox-tools-$version.signed.difypkg" -p signing/flowflox-dify-tools.public.pem
+          mkdir -p dist
+          cp "$release_work_dir/flowflox-tools-$version.signed.difypkg" "dist/flowflox-tools-$version.signed.difypkg"
+
+      - name: Publish the signed package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "dist/flowflox-tools-$version.signed.difypkg" \
+            --title "FlowFlox Tools for Dify $GITHUB_REF_NAME" \
+            --generate-notes
